@@ -18,6 +18,28 @@ Code organization:
 * `outputs/` - outputs from examples
 * `colab_notebooks/` - Google Colab examples
 * `training/` - code and data to retrain the model
+
+## Apple Silicon (M-Series) Optimizations
+This repository has been optimized for **Apple Silicon (M1/M2/M3/M4/M5)** using the PyTorch MPS (Metal Performance Shaders) backend.
+
+### Key Enhancements:
+- **MPS Support:** Automatically detects and uses the Apple GPU for inference.
+- **Dtype Fixes:** Optimized for `float32` to ensure compatibility with the MPS framework.
+- **Manual Device Selection:** Added a `--device` flag to `protein_mpnn_run.py` (options: `mps`, `cpu`).
+
+### Performance Benchmark
+On an M5 chip, MPS provides a significant speedup over CPU for batch processing:
+- **CPU:** ~7.6 seconds for 100 sequences (batch size 100).
+- **MPS:** ~4.1 seconds for 100 sequences (batch size 100).
+
+## New Analysis Tools
+We have added several scripts to analyze how hyperparameters impact design:
+
+1. **`benchmark.py`**: Compares CPU vs. MPS performance across different sequence counts and generates `benchmark_results.png`.
+2. **`temperature_benchmark.py`**: Runs inference across a wide range of temperatures (T=0 to T=100) to study diversity.
+3. **`plot_temperature_results.py`**: Generates `temperature_analysis.png` showing Score and Sequence Recovery trends.
+4. **`generate_logo_plots.py`**: Creates Sequence Logo plots (`temperature_logos_all.png`) to visualize amino acid conservation vs. diversity.
+
 -----------------------------------------------------------------------------------------------------
 Input flags for `protein_mpnn_run.py`:
 ```
@@ -55,7 +77,7 @@ Input flags for `protein_mpnn_run.py`:
     argparser.add_argument("--pssm_log_odds_flag", type=int, default=0, help="0 for False, 1 for True")
     argparser.add_argument("--pssm_bias_flag", type=int, default=0, help="0 for False, 1 for True")
     argparser.add_argument("--tied_positions_jsonl", type=str, default='', help="Path to a dictionary with tied positions")
-
+    argparser.add_argument("--device", type=str, default='', help="Manually specify device (cpu or mps). If not specified, auto-detects.")
 ```
 -----------------------------------------------------------------------------------------------------
 For example to make a conda environment to run ProteinMPNN:
