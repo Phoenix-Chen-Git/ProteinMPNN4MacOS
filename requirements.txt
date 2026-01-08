@@ -1,0 +1,5 @@
+torch
+numpy
+pymol-open-source
+biopython
+tqdm

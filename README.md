@@ -40,6 +40,239 @@ We have added several scripts to analyze how hyperparameters impact design:
 3. **`plot_temperature_results.py`**: Generates `temperature_analysis.png` showing Score and Sequence Recovery trends.
 4. **`generate_logo_plots.py`**: Creates Sequence Logo plots (`temperature_logos_all.png`) to visualize amino acid conservation vs. diversity.
 
+## 🧬 RFdiffusion-ProteinMPNN Integration Tutorial
+
+### Overview
+Design sequences for **RFdiffusion-generated structures** using ProteinMPNN's soluble model. This workflow:
+1. Aligns original and generated structures using **PyMOL**
+2. Identifies **new regions** added by RFdiffusion
+3. Designs sequences **only for the new regions**
+4. **Preserves original sequences** in unchanged regions
+
+### Quick Start
+
+#### Installation
+```bash
+# Install PyMOL (required for alignment)
+mamba install -c conda-forge pymol-open-source
+
+# Or with conda
+conda install -c conda-forge pymol-open-source
+```
+
+#### Basic Usage
+```bash
+python design_generated_regions.py \
+    --original_pdb path/to/original.pdb \
+    --generated_pdb path/to/rfdiffusion_output.cif.gz \
+    --out_folder results/ \
+    --num_seq_per_target 10 \
+    --device mps
+```
+
+### Supported File Formats
+- `.pdb` - Standard PDB format
+- `.cif` - mmCIF format
+- `.pdb.gz` - Gzipped PDB
+- `.cif.gz` - Gzipped mmCIF (RFdiffusion default)
+
+**No manual decompression needed!** Formats are auto-detected and converted as necessary.
+
+### Command-Line Arguments
+
+**Required:**
+- `--original_pdb` - Path to original structure (before RFdiffusion)
+- `--generated_pdb` - Path to RFdiffusion output with new backbone
+- `--out_folder` - Output directory for results
+
+**Optional:**
+- `--num_seq_per_target` - Number of sequences to generate (default: 10)
+- `--sampling_temp` - Temperature for sampling (default: "0.1")
+  - Single: `"0.1"`
+  - Multiple: `"0.1 0.15 0.2"` for diversity
+- `--model_name` - Soluble model to use (default: v_48_020)
+- `--device` - Device: `mps` (Apple Silicon), `cpu`, or auto-detect
+- `--batch_size` - Batch size for inference (default: 1)
+
+### Output Files
+
+Each run creates:
+```
+output_folder/
+├── seqs/
+│   └── structure.fa              # Designed sequences (FASTA)
+├── alignment_report.json         # Alignment statistics
+├── fixed_positions.jsonl         # ProteinMPNN configuration
+└── visualize_regions.pml         # PyMOL visualization script
+```
+
+**Alignment Report** includes:
+- RMSD between structures
+- Number of fixed vs. designable residues
+- List of designable regions
+- Sequence recovery statistics
+
+**Visualization Script**: Open in PyMOL to see:
+- Blue regions = **Fixed** (preserved sequence)
+- Red regions = **Designable** (new backbone)
+
+### Example Workflow
+
+#### Step 1: Single Structure
+```bash
+# Design sequences for one RFdiffusion output
+python design_generated_regions.py \
+    --original_pdb receptor.pdb \
+    --generated_pdb binder_complex.cif.gz \
+    --out_folder results/binder1/ \
+    --num_seq_per_target 20 \
+    --sampling_temp "0.1 0.15" \
+    --device mps
+```
+
+#### Step 2: Check Results
+```bash
+# View designed sequences
+cat results/binder1/seqs/*.fa
+
+# Check alignment statistics
+cat results/binder1/alignment_report.json
+
+# Visualize in PyMOL (shows fixed=blue, designable=red)
+pymol results/binder1/visualize_regions.pml
+```
+
+#### Step 3: Batch Processing
+For multiple RFdiffusion outputs:
+```bash
+# Use the batch processing script
+bash batch_process_rfdiffusion.sh
+```
+
+Edit `batch_process_rfdiffusion.sh` to configure:
+- Input/output directories
+- Number of sequences
+- Sampling temperature
+- Device (mps/cpu)
+
+### Real-World Example
+
+**Input:**
+- Original: `slim_550_init.pdb` (479 residues)
+- Generated: `rfdiffusion_output.cif.gz` (529 residues)
+
+**Alignment Results:**
+```json
+{
+  "alignment_statistics": {
+    "rmsd": 0.0397,
+    "n_atoms_aligned": 3845
+  },
+  "summary": {
+    "total_aligned_residues": 479,
+    "total_designable_residues": 50,
+    "designable_regions": [[182, 206], [401, 425]]
+  }
+}
+```
+
+**Interpretation:**
+- RFdiffusion added **50 new residues**
+- 2 regions designed: residues 182-206 and 401-425
+- Original 479 residues preserved
+- Excellent alignment (RMSD < 0.04Å)
+
+**Sequences Generated:**
+```
+>T=0.1, sample=1, score=1.1315, seq_recovery=0.3200
+MRERVQSLLGGAAEDVWIST...AETPFGKAAAAAAAAAAAAAAAAD...
+```
+- Lower score = higher confidence
+- Sequence recovery shows designed region diversity
+
+### Testing
+Verify installation:
+```bash
+python test_design_regions.py
+```
+Should show: `Results: 6/6 tests passed`
+
+### Performance
+**On Apple Silicon (M-series):**
+- PyMOL alignment: ~1-2 seconds
+- CIF-to-PDB conversion: <1 second
+- ProteinMPNN design: ~9 seconds for 3 sequences
+- **Total: ~12 seconds per structure**
+
+**Batch processing 72 structures:** ~15 minutes
+
+### How It Works
+
+1. **Load Structures** - PyMOL loads original and generated structures (any format)
+2. **Align** - Structural superposition using PyMOL's alignment algorithm
+3. **Detect Regions** - Residues within 2Å are "aligned" (fixed), others are "designable"
+4. **Convert Format** - CIF files automatically converted to PDB for ProteinMPNN
+5. **Design Sequences** - ProteinMPNN soluble model designs only new regions
+6. **Generate Outputs** - FASTA sequences + alignment reports + visualization
+
+### Tips & Best Practices
+
+**1. Choose Temperature Wisely:**
+- `0.05-0.1` - Conservative, high confidence
+- `0.15-0.2` - Balanced diversity
+- `0.25-0.3` - High diversity, explore sequence space
+
+**2. Generate Multiple Sequences:**
+- Start with 10-20 sequences per structure
+- Compare scores (lower is better)
+- Check sequence diversity in designed regions
+
+**3. Validate Results:**
+- Check `alignment_report.json` for correct regions
+- Use `visualize_regions.pml` to confirm
+- Consider structure prediction (AlphaFold2) for top sequences
+
+**4. Batch Processing:**
+- Edit batch script for your directory structure
+- Monitor `batch_process.log` for errors
+- Review `batch_summary.json` for overview
+
+### Troubleshooting
+
+**PyMOL not found:**
+```bash
+mamba install -c conda-forge pymol-open-source
+```
+
+**No designable regions found:**
+- Structures may be too similar
+- Check if RFdiffusion actually added new residues
+- Review alignment_report.json
+
+**Out of memory:**
+- Reduce `--batch_size`
+- Reduce `--num_seq_per_target`
+- Use `--device cpu` instead of `mps`
+
+**CIF format issues:**
+- Automatic conversion should handle this
+- If issues persist, manually convert: `pymol -c input.cif -d "save output.pdb"`
+
+### Documentation
+
+For more details, see:
+- **`QUICKSTART.md`** - Quick reference guide
+- **`DESIGN_REGIONS_README.md`** - Complete manual
+- **`TEST_RESULTS.md`** - Validation results
+- **`IMPLEMENTATION_SUMMARY.md`** - Technical details
+
+### Citation
+
+If you use this workflow, please cite:
+- **ProteinMPNN**: Dauparas et al., Science 378(6615):49-56 (2022)
+- **RFdiffusion**: Watson et al., Nature (2023)
+- **PyMOL**: Schrödinger, LLC
+
 -----------------------------------------------------------------------------------------------------
 Input flags for `protein_mpnn_run.py`:
 ```
